@@ -1,6 +1,7 @@
 /.next/
 /node_modules/
 /.venv/
+/public/eyetrax/
 /data/
 __pycache__/
 .env*

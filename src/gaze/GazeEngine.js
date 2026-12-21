@@ -1,37 +1,46 @@
-import { gazeSocketUrl } from '../api.js'
+import { EyeTraxFeatures, fitEyeTrax } from './eyetrax.js'
 
-const NO_TARGET = 255
+export const MIN_CALIBRATION_SAMPLES = 4
+const MAX_SAMPLES = 30
 const clamp = (value) => Math.min(1, Math.max(0, value))
 
 export class GazeEngine {
   constructor(alpha = 0.6, onError) {
     this.alpha = alpha
     this.onError = onError
+    this.extractor = new EyeTraxFeatures()
+    this.calibration = []
+    this.point = null
     this.latest = null
     this.smoothed = null
     this.faceVisible = false
-    this.point = NO_TARGET
-    this.samples = 0
     this.lastVideoTime = -1
   }
 
   async init() {
-    this.socket = new WebSocket(gazeSocketUrl())
-    this.socket.addEventListener('close', () => {
-      this._fail(new Error('The EyeTrax connection closed.'))
+    const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision')
+    const fileset = await FilesetResolver.forVisionTasks('/eyetrax/wasm')
+    if (this.stopped) return
+    const landmarker = await FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: '/eyetrax/face_landmarker.task', delegate: 'CPU' },
+      runningMode: 'VIDEO',
+      numFaces: 1,
     })
-    const { ready } = await this._exchange(undefined, 45_000)
-    if (!ready) throw new Error('The backend did not initialize EyeTrax.')
+    if (this.stopped) landmarker.close()
+    else this.landmarker = landmarker
   }
 
   async startCamera() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Webcam access requires HTTPS or localhost.')
+    }
     this.stream = await navigator.mediaDevices.getUserMedia({
       video: { width: 640, height: 480, frameRate: { ideal: 30, max: 30 }, facingMode: 'user' },
       audio: false,
     })
-    if (this.stopped || this.socket.readyState !== WebSocket.OPEN) {
+    if (this.stopped) {
       this.stop()
-      throw new Error('The EyeTrax connection closed before the camera started.')
+      return null
     }
 
     const video = document.createElement('video')
@@ -40,17 +49,10 @@ export class GazeEngine {
     video.muted = true
     this.video = video
     await video.play()
-    if (this.stopped || this.socket.readyState !== WebSocket.OPEN) {
-      throw new Error('The EyeTrax connection closed before the camera started.')
-    }
+    if (this.stopped) return null
 
-    this.canvas = document.createElement('canvas')
-    const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
-    this.canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
-    this.canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
-    this.context = this.canvas.getContext('2d', { alpha: false })
     this.stream.getVideoTracks()[0].addEventListener('ended', () => {
-      this._fail(new Error('The webcam disconnected.'))
+      if (this.running) this.onError(new Error('The webcam disconnected.'))
     })
     this.running = true
     this._loop()
@@ -62,81 +64,48 @@ export class GazeEngine {
     this.running = false
     if (this.videoFrame !== undefined) this.video.cancelVideoFrameCallback(this.videoFrame)
     if (this.animation !== undefined) cancelAnimationFrame(this.animation)
-    this.socket?.close()
     this.stream?.getTracks().forEach((track) => track.stop())
     if (this.video) this.video.srcObject = null
+    const landmarker = this.landmarker
+    this.landmarker = null
+    landmarker?.close()
     this.latest = null
+  }
+
+  get samples() {
+    return this.calibration[this.point]?.length ?? 0
   }
 
   startCalibrationPoint(index) {
     this.point = index
-    this.samples = 0
+    this.calibration[index] = []
   }
 
   endCalibrationPoint() {
-    this.point = NO_TARGET
+    this.point = null
   }
 
-  async calibrate(targets) {
-    this.training = true
-    try {
-      await this.frameJob
-      if (!this.running) return
-      const { trained } = await this._exchange(JSON.stringify(targets))
-      if (!trained) throw new Error('EyeTrax did not complete calibration.')
-      this.point = NO_TARGET
-    } finally {
-      this.training = false
+  calibrate(targets) {
+    if (targets.some((_, index) => (this.calibration[index]?.length ?? 0) < MIN_CALIBRATION_SAMPLES)) {
+      throw new Error('EyeTrax needs clear samples from all nine calibration points.')
     }
-  }
-
-  _exchange(payload, timeout = 5000) {
-    const socket = this.socket
-    return new Promise((resolve, reject) => {
-      function cleanup() {
-        clearTimeout(timer)
-        socket.removeEventListener('message', receive)
-        socket.removeEventListener('close', disconnected)
-      }
-      function fail(error) {
-        cleanup()
-        reject(error)
-      }
-      function receive(event) {
-        cleanup()
-        try {
-          const data = JSON.parse(event.data)
-          if (data.error) throw new Error(data.error)
-          resolve(data)
-        } catch (error) {
-          reject(error)
-        }
-      }
-      function disconnected() {
-        fail(new Error('Could not connect to EyeTrax.'))
-      }
-      const timer = setTimeout(() => fail(new Error('EyeTrax did not respond in time.')), timeout)
-      socket.addEventListener('message', receive)
-      socket.addEventListener('close', disconnected)
-      if (payload !== undefined) {
-        if (socket.readyState !== WebSocket.OPEN) return disconnected()
-        try {
-          socket.send(payload)
-        } catch (error) {
-          fail(error)
-        }
-      }
-    })
+    const features = this.calibration.flat()
+    const labels = targets.flatMap((target, index) => this.calibration[index].map(() => target))
+    this.predict = fitEyeTrax(features, labels)
+    this.calibration = []
   }
 
   _loop() {
     if (!this.running) return
     const video = this.video
-    if (!this.frameJob && !this.training && video.readyState >= 2 && video.currentTime !== this.lastVideoTime) {
+    if (video.readyState >= 2 && video.currentTime !== this.lastVideoTime) {
       this.lastVideoTime = video.currentTime
-      this.frameJob = this._sample()
-        .catch((error) => this._fail(error))
-        .finally(() => { this.frameJob = null })
+      try {
+        this._sample()
+      } catch (error) {
+        this.onError(error)
+        return
+      }
     }
     if (video.requestVideoFrameCallback) {
       this.videoFrame = video.requestVideoFrameCallback(() => this._loop())
@@ -145,35 +114,28 @@ export class GazeEngine {
     }
   }
 
-  async _sample() {
-    const t = performance.now() / 1000
-    const point = this.point
-    this.context.drawImage(this.video, 0, 0, this.canvas.width, this.canvas.height)
-    const jpeg = await new Promise((resolve) => this.canvas.toBlob(resolve, 'image/jpeg', 0.75))
-    if (!this.running) return
-    if (!jpeg) throw new Error('Could not encode a webcam frame.')
-
-    // The point index ties each calibration sample to the dot shown at capture time.
-    const frame = new Blob([Uint8Array.of(point), jpeg])
-    const { faceVisible, samples, x, y } = await this._exchange(frame)
-    if (!this.running) return
-    this.faceVisible = faceVisible
-    if (point === this.point && samples !== undefined) this.samples = samples
-
-    if (Number.isFinite(x) && Number.isFinite(y)) {
-      const prev = this.smoothed
-      const sx = prev ? this.alpha * prev.x + (1 - this.alpha) * x : x
-      const sy = prev ? this.alpha * prev.y + (1 - this.alpha) * y : y
-      this.smoothed = { x: sx, y: sy }
-      this.latest = { t, x: clamp(sx), y: clamp(sy), confidence: 1 }
-    } else {
+  _sample() {
+    const now = performance.now()
+    const { faceLandmarks } = this.landmarker.detectForVideo(this.video, now)
+    const landmarks = faceLandmarks[0]
+    this.faceVisible = Boolean(landmarks)
+    const features = this.extractor.extract(landmarks)
+    if (!features) {
       this.latest = null
-      if (!faceVisible) this.smoothed = null
+      if (!this.faceVisible) this.smoothed = null
+      return
     }
-  }
 
-  _fail(error) {
-    if (this.running) this.onError(error)
+    if (!this.predict) {
+      if (this.point !== null && this.samples < MAX_SAMPLES) this.calibration[this.point].push(features)
+      return
+    }
+    const [x, y] = this.predict(features)
+    const prev = this.smoothed
+    const sx = prev ? this.alpha * prev.x + (1 - this.alpha) * x : x
+    const sy = prev ? this.alpha * prev.y + (1 - this.alpha) * y : y
+    this.smoothed = { x: sx, y: sy }
+    this.latest = { t: now / 1000, x: clamp(sx), y: clamp(sy), confidence: 1 }
   }
 
   getLatest() {

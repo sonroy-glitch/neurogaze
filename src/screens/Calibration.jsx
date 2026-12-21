@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { MIN_CALIBRATION_SAMPLES } from '../gaze/GazeEngine.js'
 import { sleep } from '../tasks/engine.js'
 
 const POINTS = []
@@ -20,7 +21,7 @@ export default function Calibration({ engine, onDone, onError, onCancel }) {
         engine.startCalibrationPoint(index)
         setStatus('Hold your gaze on the dot')
         await sleep(700)
-        while (!cancelled && engine.samples < 4) {
+        while (!cancelled && engine.samples < MIN_CALIBRATION_SAMPLES) {
           setStatus(engine.faceVisible ? 'Hold your gaze on the dot' : 'Center your face in the camera')
           await sleep(100)
         }

@@ -1,9 +1,11 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from './api.js'
 import { GazeEngine } from './gaze/GazeEngine.js'
 import { DemoEngine } from './gaze/DemoEngine.js'
+import { sessionConfig } from './session/config.js'
+import { saveSession } from './session/history.js'
+import { scoreSession } from './session/score.js'
 import Welcome from './screens/Welcome.jsx'
 import Calibration from './screens/Calibration.jsx'
 import Session from './screens/Session.jsx'
@@ -12,21 +14,15 @@ import History from './screens/History.jsx'
 
 export default function App() {
   const [phase, setPhase] = useState('welcome')
-  const [cfg, setCfg] = useState(null)
-  const [mlLoaded, setMlLoaded] = useState(false)
   const [mode, setMode] = useState('live')
   const [adhd, setAdhd] = useState(false)
   const [auto, setAuto] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
+  const [historyError, setHistoryError] = useState(false)
   const [loadingMsg, setLoadingMsg] = useState('')
   const engineRef = useRef(null)
   const videoRef = useRef(null)
-
-  useEffect(() => {
-    api.config().then(setCfg).catch((e) => setError('Backend unavailable: ' + e.message))
-    api.health().then((h) => setMlLoaded(!!h.ml_loaded)).catch(() => {})
-  }, [])
 
   const cleanupEngine = useCallback(() => {
     if (engineRef.current) engineRef.current.stop()
@@ -49,6 +45,7 @@ export default function App() {
     setAdhd(adhd)
     setAuto(!!auto)
     setError(null)
+    setHistoryError(false)
 
     if (mode === 'demo') {
       engineRef.current = new DemoEngine(adhd)
@@ -57,10 +54,10 @@ export default function App() {
     }
 
     setPhase('loading')
-    const engine = new GazeEngine(cfg?.gaze?.smoothing ?? 0.6, handleTrackingError)
+    const engine = new GazeEngine(sessionConfig.gaze.smoothing, handleTrackingError)
     engineRef.current = engine
     try {
-      setLoadingMsg('Connecting to EyeTrax…')
+      setLoadingMsg('Loading EyeTrax…')
       await engine.init()
       if (engineRef.current !== engine) return
       setLoadingMsg('Requesting camera…')
@@ -79,10 +76,15 @@ export default function App() {
     }
   }
 
-  async function handleSessionComplete(payload) {
+  function handleSessionComplete(payload) {
     cleanupEngine()
     try {
-      const res = await api.score(payload)
+      const res = scoreSession(payload)
+      try {
+        saveSession(res)
+      } catch {
+        setHistoryError(true)
+      }
       setResult(res)
       setPhase('results')
     } catch (e) {
@@ -120,7 +122,7 @@ export default function App() {
         </div>
       )}
 
-      {phase === 'welcome' && <Welcome mlLoaded={mlLoaded} onStart={handleStart} />}
+      {phase === 'welcome' && <Welcome onStart={handleStart} />}
 
       {phase === 'loading' && (
         <div className="wrap center-col">
@@ -138,10 +140,10 @@ export default function App() {
         />
       )}
 
-      {phase === 'session' && engineRef.current && cfg && (
+      {phase === 'session' && engineRef.current && (
         <Session
           engine={engineRef.current}
-          cfg={cfg}
+          cfg={sessionConfig}
           mode={mode}
           adhd={adhd}
           auto={auto}
@@ -151,7 +153,7 @@ export default function App() {
       )}
 
       {phase === 'results' && result && (
-        <Results result={result} onRestart={restart} onHistory={() => setPhase('history')} />
+        <Results result={result} historyError={historyError} onRestart={restart} onHistory={() => setPhase('history')} />
       )}
 
       {phase === 'history' && <History onBack={() => setPhase('welcome')} />}

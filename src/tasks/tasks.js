@@ -1,6 +1,6 @@
 // The five cognitive tasks, ported from src/tasks/*.py to run on a canvas Stage.
-// Each returns { gaze, events, trials } which the backend scores unchanged.
-import { Stage, sleep } from './engine.js'
+// Each returns gaze samples, events, and trials for local scoring.
+import { sleep } from './engine.js'
 
 const CENTER = 0.5
 // prosaccade/antisaccade horizontal target offset (normalised). 10° at the

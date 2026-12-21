@@ -1,13 +1,18 @@
 import React, { useEffect, useState } from 'react'
-import { api } from '../api.js'
+import { listSessions } from '../session/history.js'
 import { catStyle, scoreColor } from '../util.js'
+import ReportButton from './ReportButton.jsx'
 
 export default function History({ onBack }) {
   const [sessions, setSessions] = useState(null)
   const [err, setErr] = useState(null)
 
   useEffect(() => {
-    api.sessions().then(setSessions).catch((e) => setErr(e.message))
+    try {
+      setSessions(listSessions())
+    } catch {
+      setErr('Browser storage is unavailable.')
+    }
   }, [])
 
   return (
@@ -28,21 +33,22 @@ export default function History({ onBack }) {
 
       <div className="sessions-list">
         {sessions?.map((s) => {
-          const cat = catStyle(s.category)
+          const cat = catStyle(s.risk.category)
+          const score = s.risk.composite_score
           return (
             <div className="session-row" key={s.session_id}>
               <div className="row">
-                <div className="dot-score" style={{ background: scoreColor(s.composite_score) + '22', color: scoreColor(s.composite_score) }}>
-                  {Math.round(s.composite_score)}
+                <div className="dot-score" style={{ background: scoreColor(score) + '22', color: scoreColor(score) }}>
+                  {Math.round(score)}
                 </div>
                 <div>
                   <div style={{ fontWeight: 600 }}>{cat.label}</div>
                   <div className="meta">
-                    {s.created_at.replace('T', ' ')} · {s.platform} · {s.mode} · {s.model_used}
+                    {new Date(s.created_at).toLocaleString()} · {s.mode}
                   </div>
                 </div>
               </div>
-              <a className="btn ghost" href={api.reportUrl(s.session_id)} target="_blank" rel="noreferrer">PDF</a>
+              <ReportButton className="btn ghost" session={s}>PDF</ReportButton>
             </div>
           )
         })}

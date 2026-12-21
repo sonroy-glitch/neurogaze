@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 
-export default function Welcome({ mlLoaded, onStart }) {
+export default function Welcome({ onStart }) {
   const [mode, setMode] = useState('live')
   const [adhd, setAdhd] = useState(false)
   const [auto, setAuto] = useState(true)
@@ -22,8 +22,8 @@ export default function Welcome({ mlLoaded, onStart }) {
         <div className="modes">
           <div className={`mode ${mode === 'live' ? 'active' : ''}`} onClick={() => setMode('live')}>
             <h3>🎥 Live webcam</h3>
-            <p>EyeTrax uses webcam frames sent to the NeuroGaze server for live gaze
-              tracking. Includes a nine-point calibration. Works best in a well-lit room.</p>
+            <p>EyeTrax tracks your gaze in this browser. Camera frames stay on your device.
+              Includes a nine-point calibration.</p>
           </div>
           <div className={`mode ${mode === 'demo' ? 'active' : ''}`} onClick={() => setMode('demo')}>
             <h3>🧪 Demo (simulated)</h3>
@@ -49,7 +49,6 @@ export default function Welcome({ mlLoaded, onStart }) {
           <button className="btn" onClick={() => onStart({ mode, adhd, auto: mode === 'demo' && auto })}>
             Start session →
           </button>
-          <span className="tag">{mlLoaded ? 'ML ensemble active' : 'Rule-based scoring'}</span>
         </div>
       </div>
 

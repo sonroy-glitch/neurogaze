@@ -1,6 +1,6 @@
 import React from 'react'
-import { api } from '../api.js'
 import { catStyle, scoreColor, FEATURE_LABEL } from '../util.js'
+import ReportButton from './ReportButton.jsx'
 
 function Zbar({ z }) {
   // map z in [-3, 3] to a centered bar
@@ -17,8 +17,8 @@ function Zbar({ z }) {
   )
 }
 
-export default function Results({ result, onRestart, onHistory }) {
-  const { risk, features, session_id, mode } = result
+export default function Results({ result, historyError, onRestart, onHistory }) {
+  const { risk, mode } = result
   const cat = catStyle(risk.category)
   const color = scoreColor(risk.composite_score)
 
@@ -44,7 +44,7 @@ export default function Results({ result, onRestart, onHistory }) {
             </span>
             <p className="lead" style={{ marginTop: 12 }}>
               {risk.n_valid_features}/7 biomarkers measured ·{' '}
-              {risk.model_used === 'ensemble' ? 'ML ensemble' : 'rule-based'} scoring ·{' '}
+              rule-based scoring ·{' '}
               {mode === 'demo' ? 'demo session' : 'live session'}
             </p>
           </div>
@@ -61,9 +61,9 @@ export default function Results({ result, onRestart, onHistory }) {
             {risk.feature_insights.map((ins) => (
               <tr key={ins.name}>
                 <td>{FEATURE_LABEL[ins.name] || ins.name}</td>
-                <td>{features[ins.name] == null ? '—' : Number(ins.value).toFixed(3)}</td>
-                <td>{ins.z_score.toFixed(2)}</td>
-                <td><Zbar z={ins.z_score} /></td>
+                <td>{ins.value?.toFixed(3) ?? '—'}</td>
+                <td>{ins.value == null ? '—' : ins.z_score.toFixed(2)}</td>
+                <td>{ins.value != null && <Zbar z={ins.z_score} />}</td>
               </tr>
             ))}
           </tbody>
@@ -72,17 +72,15 @@ export default function Results({ result, onRestart, onHistory }) {
 
       <div className="card">
         <div className="row">
-          <a className="btn" href={api.reportUrl(session_id)} target="_blank" rel="noreferrer">
-            ⬇ Download PDF report
-          </a>
+          <ReportButton session={result}>Download PDF report</ReportButton>
           <button className="btn secondary" onClick={onRestart}>New session</button>
           <button className="btn ghost" onClick={onHistory}>View history</button>
         </div>
+        {historyError && <p className="err" role="alert">Could not save this session to browser history. You can still download its report.</p>}
       </div>
 
       <div className="disclaimer">
-        Not a diagnosis. On the current small training set the ML ensemble is illustrative —
-        see the project notes on model limitations. Consult a licensed clinician for evaluation.
+        These screening results are illustrative. Consult a licensed clinician for evaluation.
       </div>
     </div>
   )
