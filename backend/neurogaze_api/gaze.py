@@ -2,14 +2,19 @@
 
 import io
 import logging
+import os
+from shutil import copyfileobj
 from threading import Lock
 from typing import Annotated
+from urllib.request import urlopen
 
 import numpy as np
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from PIL import Image, UnidentifiedImageError
 from pydantic import Field, TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
+
+from .runtime import ON_VERCEL, TEMP_DATA_DIR
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -18,6 +23,10 @@ _POINT_COUNT = 9
 _NO_TARGET = 255
 _MIN_SAMPLES = 4
 _MAX_SAMPLES = 30
+_FACE_MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/"
+    "face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+)
 _Coordinate = Annotated[float, Field(ge=0, le=1)]
 _TARGETS = TypeAdapter(
     Annotated[
@@ -32,6 +41,19 @@ def _create_estimator():
 
     # EyeTrax may populate a shared model cache on the first connection.
     with _INIT_LOCK:
+        if ON_VERCEL and not os.environ.get("EYETRAX_FACE_LANDMARKER_MODEL"):
+            # The deployment filesystem is read-only. Cache the model in /tmp.
+            model = TEMP_DATA_DIR / "face_landmarker.task"
+            if not model.exists():
+                model.parent.mkdir(parents=True, exist_ok=True)
+                partial = model.with_suffix(".partial")
+                try:
+                    with urlopen(_FACE_MODEL_URL, timeout=20) as response, partial.open("wb") as output:
+                        copyfileobj(response, output)
+                    partial.replace(model)
+                finally:
+                    partial.unlink(missing_ok=True)
+            return GazeEstimator(face_landmarker_model=model)
         return GazeEstimator()
 
 

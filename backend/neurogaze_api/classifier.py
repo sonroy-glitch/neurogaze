@@ -4,7 +4,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 
-from backend.rich_features import RichFeatureExtractor
+from .rich_features import RichFeatureExtractor
 
 @dataclass
 class FeatureInsight:

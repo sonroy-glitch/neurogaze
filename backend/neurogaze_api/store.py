@@ -7,7 +7,10 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "neurogaze.db"
+from .runtime import ON_VERCEL, TEMP_DATA_DIR
+
+DEFAULT_DATA_DIR = TEMP_DATA_DIR if ON_VERCEL else Path(__file__).resolve().parents[2] / "data"
+DEFAULT_DB_PATH = DEFAULT_DATA_DIR / "neurogaze.db"
 DB_PATH = Path(os.environ.get("NEUROGAZE_DB", DEFAULT_DB_PATH)).resolve()
 DATA_DIR = DB_PATH.parent
 

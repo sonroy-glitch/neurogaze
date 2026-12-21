@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "functions": {
+    "neurogaze_api/main.py": {
+      "includeFiles": "neurogaze_api/{config.yaml,models/*.pkl}",
+      "maxDuration": 300
+    }
+  }
+}
