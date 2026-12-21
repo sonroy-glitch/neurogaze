@@ -1,0 +1,19 @@
+{
+  "name": "neurogaze-web-next",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "node scripts/start.mjs dev",
+    "build": "next build",
+    "start": "node scripts/start.mjs start"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}
